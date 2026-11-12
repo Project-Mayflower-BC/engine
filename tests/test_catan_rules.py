@@ -466,6 +466,30 @@ def test_longest_road_award_rules():
     assert s.longest_road == EMPTY
 
 
+def test_settlement_built_into_a_road_breaks_it_and_moves_the_award():
+    """An opponent's settlement in the middle of the holder's road splits it (RULES.md 10)."""
+    for start in range(NUM_CORNERS):
+        corners = path(start, 6)
+        x = corners[3]
+        spare = [e for e in CORNER_EDGES[x] if e not in edges_of(corners)]
+        if spare:
+            break
+    s = main_phase()
+    s.turn_player = 0
+    _road_of(s, 1, corners)  # seat 1: 6 roads, holds Longest Road
+    put_settlement(s, 1, corners[0])
+    b = path(53, 5, avoid=corners + list(EDGE_CORNERS[spare[0]]))
+    _road_of(s, 2, b)  # seat 2: 5 roads
+    GAME._update_longest_road(s)
+    assert s.longest_road == 1
+    put_road(s, 0, spare[0])  # seat 0 reaches the middle of seat 1's road
+    give(s, 0, brick=1, lumber=1, wool=1, grain=1)
+    s = GAME.apply(s, settlement(x))
+    assert s.road_length[1] == 3  # split into 3 + 3
+    assert s.longest_road == 2  # seat 2 is now strictly longest with 5
+    assert any(e[0] == "longest_road" and e[1] == 2 for e in s.events.all())
+
+
 def test_longest_road_set_aside_when_others_tie():
     s = main_phase()
     a = path(0, 7)

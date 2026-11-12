@@ -1,6 +1,5 @@
 """Registry of rules modules, so tools can pick a game by name.
 
-Register the Catan rules here once they implement mayflower_engine.game.Game.
 """
 
 from __future__ import annotations
@@ -8,9 +7,11 @@ from __future__ import annotations
 from typing import Callable
 
 from ..game import Game
+from .catan import CatanGame
 from .toy import ToyGame
 
 GAMES: dict[str, Callable[[], Game]] = {
+    "catan": CatanGame,
     "toy": ToyGame,
 }
 

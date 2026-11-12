@@ -78,7 +78,7 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-
   <div class="group">
     <label>Simulate: seed <input id="simSeed" type="number" value="1"></label>
     <label>players <select id="simPlayers"><option>4</option><option>3</option><option>2</option></select></label>
-    <label><input id="simTrades" type="checkbox"> trades</label>
+    <label><input id="simTrades" type="checkbox" checked> trades</label>
     <button id="simGo">Simulate</button>
   </div>
   <span id="status"></span>
@@ -383,7 +383,7 @@ document.addEventListener("keydown", e => {
   } else if (q.has("sim")) {
     $("simSeed").value = q.get("sim");
     if (q.get("players")) $("simPlayers").value = q.get("players");
-    $("simTrades").checked = q.get("trades") === "1";
+    $("simTrades").checked = q.get("trades") !== "0";
     $("simGo").onclick();
     return;
   }

@@ -107,6 +107,8 @@ class GameRecord:
     colonist_settings: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
     unknown_log_types: dict[int, int] = field(default_factory=dict)
+    # Every player-trade offer and counter, with responses and outcome (see negotiations below).
+    negotiations: list[dict] = field(default_factory=list)
 
     def seat_of(self, color: int) -> int:
         return self.colors.index(color)
@@ -219,6 +221,7 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
     unknown: dict[int, int] = {}
     seen_logs = {int(k) for k in gs.get("gameLogState", {})}
     seen_chat = {int(k) for k in gs.get("gameChatState", {})}
+    offers: dict[str, dict] = {}  # Colonist trade id -> negotiation entry
     last_seq = msgs[start].get("sequence") or 0
     winner = None
     final_vp: dict[int, dict[str, int]] = {}
@@ -356,6 +359,24 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
             if t.get("type") == 0 and isinstance(t.get("message"), str) and t["message"].strip():
                 actions.append(Action(int(k), seq, "chat", seat.get(t.get("from")),
                                       {"text": html.unescape(t["message"])}))
+        # Trade negotiation: offers and counters appear in tradeState.activeOffers with
+        # each player's response (1 accepted, 2 declined, 0 not yet), and are set to null
+        # when closed. Executed trades are matched from log type 115 at the end.
+        for tid, o in ((diff.get("tradeState") or {}).get("activeOffers") or {}).items():
+            if isinstance(o, dict) and "creator" in o and tid not in offers and seat.get(o["creator"]) is not None:
+                offers[tid] = {
+                    "id": tid, "sequence": seq, "after_action": len(actions),
+                    "turn": (state.get("currentState") or {}).get("completedTurns"),
+                    "proposer": seat[o["creator"]],
+                    "give": _counts([c for c in o.get("offeredResources") or [] if c in COLONIST_RESOURCE]),
+                    "get": _counts([c for c in o.get("wantedResources") or [] if c in COLONIST_RESOURCE]),
+                    "counter_to": o.get("counterOfferInResponseToTradeId"),
+                    "responses": {}, "outcome": None, "partner": None,
+                }
+            if isinstance(o, dict) and tid in offers:
+                for c, r in (o.get("playerResponses") or {}).items():
+                    if int(c) in seat and r in (1, 2):
+                        offers[tid]["responses"][seat[int(c)]] = "accept" if r == 1 else "reject"
         if new_dev_cards is not None:
             own_dev = list(new_dev_cards)
 
@@ -373,6 +394,7 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
     if winner is None:
         warnings.append("no game result (recording stopped before the end)")
     final_vp_cards = {s: v.get("2", 0) for s, v in final_vp.items()}
+    negotiations = _settle_negotiations(list(offers.values()), actions)
     return GameRecord(
         path=path,
         extension_version=recording.get("extensionVersion"),
@@ -389,4 +411,39 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
         colonist_settings=dict(cs),
         warnings=warnings,
         unknown_log_types=unknown,
+        negotiations=negotiations,
     )
+
+
+def _settle_negotiations(entries: list[dict], actions: list[Action]) -> list[dict]:
+    """Mark each offer traded / countered / no_takers, matching executed trades (log 115)
+    to the latest open offer with the same terms. Entries use the same shape as
+    games.catan.trades.negotiations(): `give` is what the proposer hands over."""
+    for a in actions:
+        if a.kind != "player_trade":
+            continue
+        give, get, partner = tuple(a.data["give"]), tuple(a.data["get"]), a.data["partner"]
+        match = None
+        for e in reversed(entries):
+            if e["outcome"] is not None or e["after_action"] > actions.index(a):
+                continue
+            if e["proposer"] == a.seat and e["give"] == give and e["get"] == get:
+                match, who = e, partner
+            elif e["proposer"] == partner and e["give"] == get and e["get"] == give:
+                match, who = e, a.seat
+            if match:
+                break
+        if match:
+            match["outcome"], match["partner"] = "traded", who
+            match["responses"][who] = "accept"  # executing the trade is the acceptance
+    by_id = {e["id"]: e for e in entries}
+    for e in entries:
+        parent = by_id.get(e["counter_to"])
+        if e["outcome"] == "traded" and parent is not None and parent["outcome"] is None:
+            parent["outcome"] = "countered"
+    for e in entries:
+        e["responses"].pop(e["proposer"], None)  # Colonist marks a counter's author as accepting it
+        e["gift"] = not sum(e["give"]) or not sum(e["get"])  # Colonist allows these; the rules don't
+        if e["outcome"] is None:
+            e["outcome"] = "not_taken" if e["counter_to"] else "no_takers"
+    return entries

@@ -45,7 +45,8 @@ PORT_NAMES = ("brick 2:1", "lumber 2:1", "wool 2:1", "grain 2:1", "ore 2:1", "3:
 PORT_TYPES = (BRICK, LUMBER, WOOL, GRAIN, ORE, GENERIC, GENERIC, GENERIC, GENERIC)
 
 # Engine limit on cards per side of a player trade (not a rule; RULES.md section 7).
-DEFAULT_MAX_TRADE_CARDS_PER_SIDE = 10
+# 5 covers 1:1 up to 5-for-1 dumps (Caleb, 2026-11-12); replays lift it to 19.
+DEFAULT_MAX_TRADE_CARDS_PER_SIDE = 5
 
 __all__ = [
     "AWARD_VP", "BANK_SIZE", "BRICK", "CITY_COST", "COLONIST_RESOURCE_NAMES", "DEFAULT_MAX_TRADE_CARDS_PER_SIDE",

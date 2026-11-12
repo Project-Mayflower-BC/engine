@@ -188,6 +188,45 @@ from the team.
 6. **Training note.** ARCHITECTURE 5.8: Colonist's terms forbid training AI on its data, chat included,
    without written permission. Reviewing your own games is a separate question (decision 5).
 
+## Trade model support (third pass, same day)
+
+1. **Up to 5 cards a side (Caleb).**
+   - `DEFAULT_MAX_TRADE_CARDS_PER_SIDE` is now 5; replays lift it to 19.
+   - There are 251 piles of 1–5 cards and **10,750** trades with no resource on both sides
+     (`trades.ALL_TRADES`).
+   - Bots' move menu stays small. A trade model scores the full set in a batch, and `apply` accepts any of
+     them.
+2. **Trade features** (`trades.trade_features`, 61 named columns).
+   - Covers:
+     - the cards on each side and the give/get ratio
+     - each resource's scarcity on this board (production pips relative to the average, robber hex
+       excluded), so a rare resource carries a premium
+     - each side's production of the resources involved
+     - what each side can build before and after the trade
+     - whether the partner can pay (from the belief tracker)
+     - points, the leader and the points gap
+     - bank rates and bank stock
+   - Only what the viewer knows is used. Opponents' hands come from the belief tracker.
+   - Speed: about 24,000 rows/s in Python, so a full 10,750-trade set takes about 0.45 s. Fine for building
+     data; the training repo should vectorize it for play.
+3. **Negotiation history.** `trades.negotiations(events)` for engine games and `GameRecord.negotiations` for
+   recordings. Both use the same shape. Each offer and counter has every response and an outcome: traded,
+   countered, cancelled, no takers, or not taken.
+   - Colonist's `tradeState.activeOffers` holds the whole negotiation:
+     - an id, the creator, offered and wanted cards
+     - `playerResponses`: 1 = accepted, 2 = declined, 0 = not yet
+     - `counterOfferInResponseToTradeId` on counters
+   - Results from Caleb's recordings: 407 offers and counters. All 85 executed trades matched an offer, and 9
+     of them were counters taken instead of the original. Sizes (give:get): 261 1:1, 94 2:1, 28 1:2, 8 2:2,
+     and a few 3:1, 4:1 and 5:1.
+   - Issue: Colonist marks a counter's author as accepting it and never records the turn player's acceptance.
+     Action: drop the self-response and record the partner as accepting when the trade executes.
+   - Colonist allows gift offers (nothing on one side), which the rules forbid. 5 were seen, all declined.
+     They're kept in the history with `gift: True`, and the rules still reject them.
+4. **A bug I introduced and fixed.** Adding the negotiation parsing deleted the line that updates the
+   recorder's known development cards. Two quick buys then got the wrong card, and the synthetic replay tests
+   caught it.
+
 ## Not done (left for later)
 
 - Open requests, robber deals and intent messages (`options` hooks exist; ARCHITECTURE 5.5).

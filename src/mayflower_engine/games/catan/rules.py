@@ -7,8 +7,20 @@ Moves are small tuples, listed in a fixed order:
     ("buy_dev",)  ("knight",)  ("road_building",)  ("year_of_plenty",)  ("monopoly", resource)
     ("take", resource)                       one Year of Plenty pick
     ("maritime", give, get)                  at the best rate the player has for `give`
-    ("offer", give5, get5)  ("accept",)  ("reject",)  ("confirm", partner)  ("cancel",)
+    ("offer", give5, get5)  ("accept",)  ("reject",)  ("counter", give5, get5)
+    ("confirm", partner)  ("take_counter", seat)  ("cancel",)
     ("end",)
+
+Trading: the turn player offers; every other player in turn accepts, rejects
+or counters with changed terms (once per offer; options["counter_offers"],
+on by default); then the turn player trades with an acceptor, takes a
+counter, or cancels. A new offer after that is the counter to a counter, so a
+negotiation can go back and forth until max_trade_offers_per_turn runs out.
+Offers and counters are always written from the turn player's side: `give`
+is what the turn player gives.
+
+Chat is not a move: `say(state, seat, text)` adds a public ("chat", ...)
+event at any time, for any seat, without changing the game.
 
 `legal_moves` lists a small menu of player-trade offers (one resource type per
 side, 1:1, 2:1 or 1:2), because that's what people mostly offer and it keeps
@@ -102,6 +114,18 @@ def offer(give: Sequence[int], get: Sequence[int]) -> tuple:
 
 def confirm(partner: int) -> tuple:
     return ("confirm", partner)
+
+
+def counter(give: Sequence[int], get: Sequence[int]) -> tuple:
+    """A counter-offer, from the turn player's side: the turn player would give `give`."""
+    return ("counter", tuple(give), tuple(get))
+
+
+def take_counter(seat: int) -> tuple:
+    return ("take_counter", seat)
+
+
+MAX_CHAT_LENGTH = 500
 
 
 def one_hot(resource: int, n: int = 1) -> tuple[int, ...]:
@@ -315,9 +339,23 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             return [take(r) for r in range(s.yop_floor, 5) if s.bank[r] and sum(s.bank[r:]) >= s.yop_left]
         if phase == S.TRADE_RESPOND:
             seat = s.responders[0]
-            return ([ACCEPT] if can_afford(s.hands[seat], s.offer[1]) else []) + [REJECT]
+            moves = ([ACCEPT] if can_afford(s.hands[seat], s.offer[1]) else []) + [REJECT]
+            if s.settings.options.get("counter_offers", True):
+                hand = s.hands[seat]
+                for get in R5:  # what the responder would hand over (the turn player gets)
+                    for give in R5:
+                        if give == get:
+                            continue
+                        for n_give, n_get in OFFER_SIZES:
+                            m = counter(one_hot(give, n_give), one_hot(get, n_get))
+                            if hand[get] >= n_get and (m[1], m[2]) != s.offer:
+                                moves.append(m)
+            return moves
         if phase == S.TRADE_CONFIRM:
-            return [confirm(a) for a in s.acceptors] + [CANCEL]
+            hand = s.hands[p]
+            return ([confirm(a) for a in s.acceptors]
+                    + [take_counter(seat) for seat, give, _ in s.counters if can_afford(hand, give)]
+                    + [CANCEL])
         return self._main_moves(s)
 
     def _playable(self, s: CatanState, card: int) -> bool:
@@ -367,10 +405,20 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
         moves.append(END)
         return moves
 
-    def _offer_ok(self, s: CatanState, move: tuple) -> bool:
-        """Any player-trade offer the rules allow, not just the menu (RULES.md 7)."""
-        if s.phase != S.MAIN or s.offers_made >= s.settings.max_trade_offers_per_turn or len(move) != 3:
+    def _terms_ok(self, s: CatanState, move: tuple) -> bool:
+        """Any offer or counter the rules allow, not just the menu (RULES.md 7)."""
+        if len(move) != 3:
             return False
+        if move[0] == "offer":
+            if s.phase != S.MAIN or s.offers_made >= s.settings.max_trade_offers_per_turn:
+                return False
+            payer, pays = s.turn_player, 1
+        else:  # counter
+            if s.phase != S.TRADE_RESPOND or not s.settings.options.get("counter_offers", True):
+                return False
+            if (move[1], move[2]) == s.offer:
+                return False
+            payer, pays = s.responders[0], 2
         give, get = move[1], move[2]
         if not (isinstance(give, tuple) and isinstance(get, tuple) and len(give) == 5 and len(get) == 5):
             return False
@@ -381,10 +429,10 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             return False  # no gifts
         if any(give[r] and get[r] for r in R5):
             return False  # no like-for-like
-        return can_afford(s.hands[s.turn_player], give)
+        return can_afford(s.hands[payer], move[pays])
 
     def _check_legal(self, s: CatanState, move: tuple) -> None:
-        if isinstance(move, tuple) and move and move[0] == "offer" and self._offer_ok(s, move):
+        if isinstance(move, tuple) and move and move[0] in ("offer", "counter") and self._terms_ok(s, move):
             return
         if move not in self.legal_moves(s):
             raise IllegalMove(move, f"not legal for seat {self.current_player(s)} in phase {s.phase!r}")
@@ -606,16 +654,22 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             n = s.settings.num_players
             s.responders = tuple((p + k) % n for k in range(1, n))
             s.acceptors = ()
+            s.counters = ()
             s.phase = S.TRADE_RESPOND
             log(("offer", p, move[1], move[2]))
-        elif kind in ("accept", "reject"):
+        elif kind in ("accept", "reject", "counter"):
             seat = s.responders[0]
             if kind == "accept":
                 s.acceptors += (seat,)
+                log((kind, seat))
+            elif kind == "counter":
+                s.counters += ((seat, move[1], move[2]),)
+                log(("counter", seat, move[1], move[2]))
+            else:
+                log((kind, seat))
             s.responders = s.responders[1:]
-            log((kind, seat))
             if not s.responders:
-                if s.acceptors:
+                if s.acceptors or s.counters:
                     s.phase = S.TRADE_CONFIRM
                 else:
                     s.phase, s.offer = S.MAIN, None
@@ -626,10 +680,19 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
                 s.hands[p][r] += get[r] - give[r]
                 s.hands[partner][r] += give[r] - get[r]
             log(("trade", p, partner, give, get))
-            s.offer, s.acceptors, s.phase = None, (), S.MAIN
+            s.offer, s.acceptors, s.counters, s.phase = None, (), (), S.MAIN
+        elif kind == "take_counter":
+            partner = move[1]
+            _, give, get = next(c for c in s.counters if c[0] == partner)
+            for r in R5:
+                s.hands[p][r] += get[r] - give[r]
+                s.hands[partner][r] += give[r] - get[r]
+            log(("take_counter", p, partner))
+            log(("trade", p, partner, give, get))
+            s.offer, s.acceptors, s.counters, s.phase = None, (), (), S.MAIN
         elif kind == "cancel":
             log(("cancel", p))
-            s.offer, s.acceptors, s.phase = None, (), S.MAIN
+            s.offer, s.acceptors, s.counters, s.phase = None, (), (), S.MAIN
         elif kind == "end":
             log(("end_turn", p))
             s.turn += 1
@@ -656,6 +719,22 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
                 s.winner = tp
                 log(("win", tp, vp, s.dev_hands[tp][VICTORY_POINT]))
         return s
+
+    # ---- chat --------------------------------------------------------------------------
+
+    def say(self, s: CatanState, seat: int, text: str, intent: tuple | None = None) -> CatanState:
+        """A chat message from `seat`, at any time. Returns a new state whose only change is
+        a public ("chat", seat, turn, turn_player, text, intent) event. `intent` is an optional
+        structured reading of the message for bots (ARCHITECTURE 5.5)."""
+        if not 0 <= seat < s.settings.num_players:
+            raise IllegalMove(("say", seat), f"no seat {seat}")
+        if not isinstance(text, str) or not text.strip():
+            raise IllegalMove(("say", seat), "empty message")
+        if len(text) > MAX_CHAT_LENGTH:
+            raise IllegalMove(("say", seat), f"message longer than {MAX_CHAT_LENGTH} characters")
+        new = self.copy(s)
+        new.events.append(("chat", seat, s.turn, s.turn_player, text, intent))
+        return new
 
     # ---- state changes -----------------------------------------------------------------
 
@@ -769,6 +848,7 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             offer=s.offer,
             responders=s.responders,
             acceptors=s.acceptors,
+            counters=s.counters,
             winner=s.winner,
         )
 
@@ -827,6 +907,7 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             offer=s.offer,
             responders=s.responders,
             acceptors=s.acceptors,
+            counters=s.counters,
             winner=s.winner,
             events=s.events.view(seat),
         )
@@ -895,5 +976,6 @@ class CatanGame(Game[CatanState, CatanView, tuple]):
             offer=view.offer,
             responders=view.responders,
             acceptors=view.acceptors,
+            counters=view.counters,
             winner=view.winner,
         )

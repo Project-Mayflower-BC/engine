@@ -11,7 +11,7 @@ where frame 0 is the empty board and frame k is the state after move k:
      "corner_owner", "corner_level", "edge_owner", "robber", "rolled",
      "players": [{"cards", "hand" or null, "range" or null, "dev", "vp", "public_vp",
                   "knights", "road", "roads_left", ...}],
-     "longest_road", "largest_army", "bank", "events": [text, ...], "winner"}
+     "longest_road", "largest_army", "bank", "events": [{"kind", "text"}, ...], "winner"}
 
 `perspective` decides what the frames show. For a recording it is the
 recording player: their hand is exact, opponents' hands are a count plus the
@@ -60,7 +60,7 @@ def _frame(state, prev_events: int, seat: int | None, move: tuple | None, names:
         if not known and tracker is not None:
             info["range"] = [list(r) for r in tracker.hand_range(p)]
         players.append(info)
-    events = [describe_event(e, state.board, names) for e in log[prev_events:]]
+    events = [{"kind": e[0], "text": describe_event(e, state.board, names)} for e in log[prev_events:]]
     return {
         "seat": seat,
         "move": list(move) if move else None,

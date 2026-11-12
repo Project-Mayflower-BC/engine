@@ -22,6 +22,7 @@ Nothing here applies Catan rules; replay/replayer.py does that.
 
 from __future__ import annotations
 
+import html
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -60,6 +61,7 @@ PIECE_ROAD, PIECE_SETTLEMENT, PIECE_CITY, PIECE_ROBBER = 0, 2, 3, 5
 #   gain               {"cards": counts5, "setup": bool}               checked, not applied (production is automatic)
 #   award              {"award": "longest_road"|"largest_army", "holder": seat}  checked
 #   shortage           {...}                                           informational
+#   chat               {"text"}                                        a chat message, placed where it arrived
 
 
 class LoadError(ValueError):
@@ -216,6 +218,7 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
     checkpoints: list[Checkpoint] = []
     unknown: dict[int, int] = {}
     seen_logs = {int(k) for k in gs.get("gameLogState", {})}
+    seen_chat = {int(k) for k in gs.get("gameChatState", {})}
     last_seq = msgs[start].get("sequence") or 0
     winner = None
     final_vp: dict[int, dict[str, int]] = {}
@@ -342,6 +345,17 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
                 pass  # turn markers, notices, unexecuted trade offers, embargoes: no game effect
             else:
                 unknown[lt] = unknown.get(lt, 0) + 1
+        # Chat arrives in its own diffs. Only messages typed by players (text type 0) are kept;
+        # Colonist sends HTML entities, which are decoded here (render as text, never as HTML).
+        for k in sorted(diff.get("gameChatState") or {}, key=int):
+            v = diff["gameChatState"][k]
+            if not isinstance(v, dict) or int(k) in seen_chat:
+                continue
+            seen_chat.add(int(k))
+            t = v.get("text") or {}
+            if t.get("type") == 0 and isinstance(t.get("message"), str) and t["message"].strip():
+                actions.append(Action(int(k), seq, "chat", seat.get(t.get("from")),
+                                      {"text": html.unescape(t["message"])}))
         if new_dev_cards is not None:
             own_dev = list(new_dev_cards)
 

@@ -49,6 +49,22 @@ def test_a_recorded_engine_game_replays_exactly(seed, settings):
     assert final.hands[m(0)] == truth.hands[0]  # the recorder's hand is exact
 
 
+def test_chat_replays_with_speaker_and_turn():
+    gs, moves = _engine_game(8, max_turns=30)
+    chats = {40: (1, "anyone have wheat?"), 41: (2, "1 ore for 1 wheat &amp; no more")}
+    recording, truth, to_replay = make_recording(gs, 8, moves, chats=chats)
+    result = replay(parse(recording))
+    assert not result.errors and not result.mismatches
+    said = [e for e in result.final.events.all() if e[0] == "chat"]
+    assert [(e[1], e[4]) for e in said] == [(to_replay[1], "anyone have wheat?"), (to_replay[2], "1 ore for 1 wheat & no more")]
+    state_at_40 = GAME.new_game(gs, 8)
+    for _, m in moves[:41]:
+        state_at_40 = GAME.apply(state_at_40, m)
+    assert said[0][2] == state_at_40.turn  # the turn it was said on
+    data = frames.from_replay(result)
+    assert any(ev["kind"] == "chat" for f in data["frames"] for ev in f["events"])
+
+
 def test_frames_for_a_replay_hide_opponents_hands():
     gs, moves = _engine_game(6)
     recording, _, to_replay = make_recording(gs, 6, moves)

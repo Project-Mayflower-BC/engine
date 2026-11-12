@@ -252,6 +252,13 @@ class _Replay:
         if i in ctx.consumed:
             return s, 1
         kind, seat, d = a.kind, a.seat, a.data
+        if kind == "chat":
+            if seat is None:
+                return s, 1
+            text = d["text"][:500]
+            s = GAME.say(s, seat, text)
+            self.steps.append(Step(seat, ("say", text), i, s))
+            return s, 1
         if kind != "discard" and kind not in ("gain", "award", "shortage"):
             s = self._flush_discards(s, ctx, i)
         if kind == "setup_settlement":
@@ -283,12 +290,12 @@ class _Replay:
             s = self._flush_discards(s, ctx, i) if s.phase == S.DISCARD else s
         elif kind == "robber":
             victim, card, used = None, None, None
-            for j in range(i + 1, min(i + 4, len(self.record.actions))):
+            for j in range(i + 1, min(i + 8, len(self.record.actions))):
                 b = self.record.actions[j]
                 if b.kind == "steal":
                     victim, card, used = b.data["victim"], b.data["card"], j
                     break
-                if b.kind not in ("award", "gain", "shortage"):
+                if b.kind not in ("award", "gain", "shortage", "chat"):
                     break
             if used is not None:
                 ctx.consumed = ctx.consumed | {used}
@@ -315,7 +322,7 @@ class _Replay:
             if card == KNIGHT:
                 s = self._step(s, KNIGHT_MOVE, i)
             elif card == MONOPOLY:
-                nxt = next((j for j in range(i + 1, min(i + 4, len(self.record.actions)))
+                nxt = next((j for j in range(i + 1, min(i + 8, len(self.record.actions)))
                             if self.record.actions[j].kind == "monopoly"), None)
                 if nxt is None:
                     raise ReplayError("Monopoly with no result in the log")

@@ -190,6 +190,9 @@ class CatanBelief(BeliefTracker):
         elif kind == "accept":
             seat = event[1]
             self._require(seat, self._offer[3])
+        elif kind == "counter":
+            _, seat, _give, get = event
+            self._require(seat, get)  # a counter's sender must hold what it would hand over
         elif kind == "trade":
             _, a, b, give, get = event
             delta = tuple(g - x for g, x in zip(get, give))

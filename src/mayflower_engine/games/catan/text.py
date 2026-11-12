@@ -102,8 +102,14 @@ def describe_move(move: tuple, board: Board | None = None, names: Sequence[str] 
         return "accept the offer"
     if kind == "reject":
         return "decline the offer"
+    if kind == "counter":
+        return f"counter: you give {cards(move[2])}, they give {cards(move[1])}"
     if kind == "confirm":
         return f"trade with {seat_name(move[1], names)}"
+    if kind == "take_counter":
+        return f"take {seat_name(move[1], names)}'s counter-offer"
+    if kind == "say":
+        return f'says "{move[1]}"'
     if kind == "cancel":
         return "cancel the offer"
     if kind == "end":
@@ -162,6 +168,12 @@ def describe_event(event: tuple, board: Board | None = None, names: Sequence[str
         return f"{who} accepted"
     if kind == "reject":
         return f"{who} declined"
+    if kind == "counter":
+        return f"{who} countered: they give {cards(event[3])} for {cards(event[2])}"
+    if kind == "take_counter":
+        return f"{who} took {seat_name(event[2], names)}'s counter-offer"
+    if kind == "chat":
+        return f'{who}: "{event[4]}"'
     if kind == "trade":
         _, a, b, give, get = event
         return f"{seat_name(a, names)} gave {cards(give)} to {seat_name(b, names)} for {cards(get)}"

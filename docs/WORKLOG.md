@@ -149,11 +149,52 @@ from the team.
      those replay exactly.
    - `MAYFLOWER_RECORDINGS=<folder>` also runs every real recording in that folder.
 
+## Counter-offers and chat (second pass, same day)
+
+1. **Counter-offers.**
+   - Flow: after an offer, each other player in turn accepts, rejects, or counters with changed terms, once
+     per offer. The turn player then trades with an acceptor, takes a counter, or cancels. A new offer after
+     that is the counter to a counter, so a negotiation goes back and forth until `max_trade_offers_per_turn`
+     runs out.
+   - Settings: on by default; `options["counter_offers"] = False` turns counters off.
+   - Bots' menu: the same single-type 1:1, 2:1 and 1:2 sizes as offers. `apply` accepts any legal counter.
+   - Terms are always written from the turn player's side (`give` = what the turn player gives), the same as
+     offers.
+   - Hidden information: a counter is listed only if the *responder* can pay, which they know. Whether the
+     *turn player* could pay isn't checked when the counter is made, because that would reveal the turn
+     player's hand. Instead `take_counter` is listed only if the turn player can pay.
+   - Belief tracker: a counter shows that its sender holds the cards it would hand over.
+   - Cost: random games are about 12% longer (4,700 moves vs 4,200), at 2.0 games/s.
+2. **Chat.**
+   - `CatanGame.say(state, seat, text, intent=None)` adds a public `("chat", seat, turn, turn_player, text,
+     intent)` event. It records who spoke, on which turn and whose turn it was.
+   - It isn't a move. Any seat can talk at any time, out of turn too, and chat never fills bots' move lists
+     or changes legal moves.
+   - `intent` is room for the structured reading bots will use (ARCHITECTURE 5.5).
+   - Messages are capped at 500 characters.
+3. **Chat in recordings.**
+   - The loader reads `gameChatState` (player messages only), decodes HTML entities and places each message
+     where it arrived among the game actions. The replay applies it with `say`, and the viewer shows chat
+     lines in the log in italics.
+   - Issue: a chat message between a robber move and its steal broke the replay's lookahead, which stopped at
+     the first unrelated entry. Action: lookahead skips chat. All 10 complete recordings replay clean again,
+     chat included.
+4. **Colonist's own counters aren't replayed yet.** Trades executed after a counter replay correctly, as
+   offer → accept → confirm. Offers and counters that never executed (log types 117/118, `tradeState`) are
+   still skipped. They're worth adding for trade-model training data.
+5. **Golden traces: dropped (Caleb, 2026-11-12).** The seed already fixes the board, the first player and
+   every random stream (dice, deck, steals), and bots seed their own randomness from it. So a game is
+   reproducible from (seed, settings, moves). The real-recording replay test is the regression check.
+6. **Training note.** ARCHITECTURE 5.8: Colonist's terms forbid training AI on its data, chat included,
+   without written permission. Reviewing your own games is a separate question (decision 5).
+
 ## Not done (left for later)
 
-- Counter-offers, open requests, robber deals and intent messages (`options` hooks exist; ARCHITECTURE 5.5).
+- Open requests, robber deals and intent messages (`options` hooks exist; ARCHITECTURE 5.5).
+- Replaying Colonist's unexecuted offers and counters.
+- A bot hook for speaking (for example `Bot.speak(view)`), so the runner and the web UI can collect bot
+  chat.
 - The integer action codec and a Catan `RLAdapter` (they wait on decision 6).
 - Rebuilding the board for recordings without a snapshot.
-- Golden-trace tests.
 - Bumping the collector's schema string. Two event shapes share `colonist-session-collector/v1`; the loader
   handles both.

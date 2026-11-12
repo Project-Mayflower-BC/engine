@@ -110,6 +110,7 @@ class CatanState:
     offer: tuple[tuple[int, ...], tuple[int, ...]] | None = None  # (give, get) from the turn player's side
     responders: tuple[int, ...] = ()
     acceptors: tuple[int, ...] = ()
+    counters: tuple[tuple[int, tuple[int, ...], tuple[int, ...]], ...] = ()  # (seat, give, get), turn player's side
 
     winner: int | None = None
 
@@ -169,5 +170,6 @@ class CatanView:
     offer: tuple[tuple[int, ...], tuple[int, ...]] | None
     responders: tuple[int, ...]
     acceptors: tuple[int, ...]
+    counters: tuple[tuple[int, tuple[int, ...], tuple[int, ...]], ...]
     winner: int | None
     events: EventView

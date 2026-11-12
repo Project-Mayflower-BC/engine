@@ -29,7 +29,8 @@ def _cards(counts):
     return [RES[r] for r in range(5) for _ in range(counts[r])]
 
 
-def make_recording(settings, seed, moves, me: int = 0) -> dict:
+def make_recording(settings, seed, moves, me: int = 0, chats: dict | None = None) -> dict:
+    """`chats`: {move index: (seat, text)}, sent as a chat diff after that move."""
     n = settings.num_players
     s = GAME.new_game(settings, seed)
     b = s.board
@@ -63,7 +64,8 @@ def make_recording(settings, seed, moves, me: int = 0) -> dict:
     log_i = 1
     discarded = {p: [] for p in range(n)}
     yop: list[int] = []
-    for seat, move in moves:
+    chat_i = 0
+    for move_i, (seat, move) in enumerate(moves):
         before = len(s.events)
         s = GAME.apply(s, move)
         new = list(s.events.all()[before:])
@@ -134,6 +136,11 @@ def make_recording(settings, seed, moves, me: int = 0) -> dict:
                 diff["gameLogState"][str(log_i)] = {"text": entry}
                 log_i += 1
         msgs.append({"type": 91, "sequence": len(msgs) + 1, "payload": {"diff": diff}})
+        if chats and move_i in chats:
+            who, text = chats[move_i]
+            msgs.append({"type": 91, "sequence": len(msgs) + 1, "payload": {"diff": {"gameChatState": {
+                str(chat_i): {"text": {"type": 0, "message": text, "from": color[who]}}}}}})
+            chat_i += 1
     players = {}
     for p in range(n):
         on_board = [s.corner_level[c] for c in range(54) if s.corner_owner[c] == p]

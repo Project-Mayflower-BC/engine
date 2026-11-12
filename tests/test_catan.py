@@ -12,8 +12,8 @@ import pytest
 from mayflower_engine import GameSettings, RandomBot, get_game, play_game
 from mayflower_engine.games.catan.jsonio import board_json, view_json
 from mayflower_engine.games.catan.rules import (
-    ACCEPT, BUY_DEV, CANCEL, END, KNIGHT_MOVE, REJECT, ROLL, YEAR_OF_PLENTY_MOVE, city, confirm, discard, maritime,
-    monopoly, offer, road, robber, settlement, take,
+    ACCEPT, BUY_DEV, CANCEL, END, KNIGHT_MOVE, REJECT, ROLL, YEAR_OF_PLENTY_MOVE, city, confirm, counter, discard,
+    maritime, monopoly, offer, road, robber, settlement, take, take_counter,
 )
 from mayflower_engine.serialize import move_from_json, move_to_json
 from mayflower_engine.testing import check_random_games, run_all
@@ -24,6 +24,7 @@ BAD_MOVES = [
     ROLL, END, BUY_DEV, KNIGHT_MOVE, YEAR_OF_PLENTY_MOVE, ACCEPT, REJECT, CANCEL, confirm(1), discard(0), take(0),
     monopoly(0), maritime(0, 1), city(0), settlement(0), road(0), robber(0, None), robber(3, 1),
     offer((1, 0, 0, 0, 0), (1, 0, 0, 0, 0)), offer((0, 0, 0, 0, 0), (0, 1, 0, 0, 0)), ("nonsense",),
+    counter((1, 0, 0, 0, 0), (1, 0, 0, 0, 0)), counter((0, 0, 0, 0, 9), (0, 0, 0, 9, 0)), take_counter(1),
 ]
 
 

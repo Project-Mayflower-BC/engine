@@ -13,8 +13,8 @@ from mayflower_engine.games.catan.constants import (
     BRICK, DESERT, GENERIC, GRAIN, KNIGHT, LUMBER, MONOPOLY, ORE, ROAD_BUILDING, VICTORY_POINT, WOOL, YEAR_OF_PLENTY,
 )
 from mayflower_engine.games.catan.rules import (
-    BUY_DEV, END, KNIGHT_MOVE, ROLL, YEAR_OF_PLENTY_MOVE, city, discard, longest_road_length, maritime, monopoly,
-    offer, one_hot, road, robber, settlement, take,
+    BUY_DEV, CANCEL, END, KNIGHT_MOVE, REJECT, ROLL, YEAR_OF_PLENTY_MOVE, city, counter, discard,
+    longest_road_length, maritime, monopoly, offer, one_hot, road, robber, settlement, take, take_counter,
 )
 from mayflower_engine.games.catan.topology import (
     CORNER_EDGES, CORNER_HEXES, CORNER_NEIGHBORS, EDGE_CORNERS, HEX_CORNERS, NUM_CORNERS, NUM_HEXES, edge_between,
@@ -315,12 +315,80 @@ def test_trade_offers_follow_the_rules():
     assert GAME.legal_moves(s) == [("reject",)]  # seat 1 can't pay
     give(s, 2, lumber=1)
     s = GAME.apply(s, ("reject",))
-    assert GAME.legal_moves(s) == [("accept",), ("reject",)]
+    assert GAME.legal_moves(s)[:2] == [("accept",), ("reject",)]
     s = GAME.apply(s, ("accept",))
     s = GAME.apply(s, ("reject",))
     assert GAME.legal_moves(s) == [("confirm", 2), ("cancel",)]
     s = GAME.apply(s, ("confirm", 2))
     assert s.hands[0] == [0, 1, 0, 0, 1] and s.hands[2] == [0, 0, 0, 1, 2]
+
+
+def test_counter_offers():
+    s = main_phase()
+    give(s, 0, ore=2)
+    give(s, 1, wool=2)
+    s = GAME.apply(s, offer(one_hot(ORE), one_hot(WOOL)))  # seat 0: 1 ore for 1 wool
+    want_two = counter(one_hot(ORE, 2), one_hot(WOOL))  # seat 1: "make it 2 ore"
+    assert want_two in GAME.legal_moves(s)
+    assert counter(one_hot(ORE), one_hot(GRAIN)) not in GAME.legal_moves(s)  # seat 1 has no grain to hand over
+    s = GAME.apply(s, want_two)
+    s = GAME.apply(s, REJECT)
+    greedy = counter(one_hot(ORE, 3), one_hot(BRICK))  # seat 3 holds no brick: can't counter with it
+    with pytest.raises(IllegalMove):
+        GAME.apply(s, greedy)
+    s = GAME.apply(s, REJECT)
+    assert GAME.legal_moves(s) == [take_counter(1), CANCEL]
+    s = GAME.apply(s, take_counter(1))
+    assert s.hands[0][ORE] == 0 and s.hands[0][WOOL] == 1
+    assert s.hands[1][ORE] == 2 and s.hands[1][WOOL] == 1
+    assert s.phase == S.MAIN and s.counters == ()
+    assert [e[0] for e in s.events.all()[-2:]] == ["take_counter", "trade"]
+
+
+def test_counter_the_turn_player_cant_pay_is_not_takeable_and_counters_can_be_off():
+    s = main_phase()
+    give(s, 0, ore=1)
+    give(s, 1, wool=1)
+    s = GAME.apply(s, offer(one_hot(ORE), one_hot(WOOL)))
+    s = GAME.apply(s, counter(one_hot(ORE, 2), one_hot(WOOL)))  # needs 2 ore; seat 0 has 1
+    s = GAME.apply(s, REJECT)
+    s = GAME.apply(s, REJECT)
+    assert GAME.legal_moves(s) == [CANCEL]
+    off = main_phase(GameSettings(options={"counter_offers": False}))
+    give(off, 0, ore=1)
+    give(off, 1, wool=1)
+    off = GAME.apply(off, offer(one_hot(ORE), one_hot(WOOL)))
+    assert not any(m[0] == "counter" for m in GAME.legal_moves(off))
+    with pytest.raises(IllegalMove):
+        GAME.apply(off, counter(one_hot(ORE, 2), one_hot(WOOL)))
+
+
+def test_mixed_counter_is_accepted_even_though_bots_arent_offered_it():
+    s = main_phase()
+    give(s, 0, ore=1, grain=1)
+    give(s, 1, wool=2)
+    s = GAME.apply(s, offer(one_hot(ORE), one_hot(WOOL)))
+    mixed = counter((0, 0, 0, 1, 1), (0, 0, 2, 0, 0))
+    assert mixed not in GAME.legal_moves(s)
+    s = GAME.apply(s, mixed)
+    s = GAME.apply(s, REJECT)
+    s = GAME.apply(s, REJECT)
+    s = GAME.apply(s, take_counter(1))
+    assert s.hands[0] == [0, 0, 2, 0, 0]
+
+
+def test_chat_is_a_public_event_with_speaker_and_turn():
+    s = main_phase()
+    legal = GAME.legal_moves(s)
+    before = len(s.events)
+    s2 = GAME.say(s, 2, "anyone have wheat?")
+    assert len(s.events) == before  # the input state is unchanged
+    assert GAME.legal_moves(s2) == legal and s2.phase == s.phase and GAME.current_player(s2) == 0
+    for seat in range(4):
+        assert GAME.view_for(s2, seat).events[-1] == ("chat", 2, s.turn, s.turn_player, "anyone have wheat?", None)
+    for bad in ((7, "hi"), (0, "   "), (0, "x" * 501)):
+        with pytest.raises(IllegalMove):
+            GAME.say(s, *bad)
 
 
 def test_trading_needs_the_roll_and_offers_are_capped():

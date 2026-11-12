@@ -56,6 +56,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: v
 #log div:hover { background: var(--bg); }
 #log div.now { background: var(--hl); }
 #log div.future { display: none; }
+#log div[data-chat] { font-style: italic; color: var(--accent); }
 #issues { max-height: 200px; overflow-y: auto; font-size: 12px; padding-bottom: 6px; }
 #issues div { padding: 2px 12px; cursor: pointer; }
 #issues .error { color: var(--err); } #issues .mismatch { color: var(--warn); }
@@ -283,9 +284,10 @@ function buildLog() {
   log.innerHTML = "";
   logIndex = [];
   game.frames.forEach((f, k) => {
-    for (const text of f.events) {
+    for (const ev of f.events) {
       const d = document.createElement("div");
-      d.textContent = text;
+      d.textContent = ev.text;
+      if (ev.kind === "chat") d.dataset.chat = "1";
       d.dataset.frame = k;
       d.onclick = () => show(k);
       log.appendChild(d);

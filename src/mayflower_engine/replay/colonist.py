@@ -43,6 +43,9 @@ COLONIST_PORT = {1: GENERIC, **{k + 1: v for k, v in COLONIST_RESOURCE.items()}}
 # Development cards: 10 is a hidden card.
 COLONIST_DEV = {11: KNIGHT, 12: VICTORY_POINT, 13: MONOPOLY, 14: ROAD_BUILDING, 15: YEAR_OF_PLENTY}
 PIECE_ROAD, PIECE_SETTLEMENT, PIECE_CITY, PIECE_ROBBER = 0, 2, 3, 5
+# In trade offers, 9 is the "?" card: an open request ("1 wood for anything?",
+# "what do you want for brick?"). Colonist has no gift trades.
+ANY_CARD = 9
 
 # ACTION KINDS (Action.kind and its data):
 #   setup_settlement   {"where": corner}          a free settlement (setup)
@@ -372,6 +375,9 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
                     "get": _counts([c for c in o.get("wantedResources") or [] if c in COLONIST_RESOURCE]),
                     "counter_to": o.get("counterOfferInResponseToTradeId"),
                     "responses": {}, "outcome": None, "partner": None,
+                    # "?" cards: how many unspecified cards the proposer would give / wants.
+                    "open_give": (o.get("offeredResources") or []).count(ANY_CARD),
+                    "open_get": (o.get("wantedResources") or []).count(ANY_CARD),
                 }
             if isinstance(o, dict) and tid in offers:
                 for c, r in (o.get("playerResponses") or {}).items():
@@ -443,7 +449,7 @@ def _settle_negotiations(entries: list[dict], actions: list[Action]) -> list[dic
             parent["outcome"] = "countered"
     for e in entries:
         e["responses"].pop(e["proposer"], None)  # Colonist marks a counter's author as accepting it
-        e["gift"] = not sum(e["give"]) or not sum(e["get"])  # Colonist allows these; the rules don't
+        e["open_request"] = bool(e["open_give"] or e["open_get"])
         if e["outcome"] is None:
             e["outcome"] = "not_taken" if e["counter_to"] else "no_takers"
     return entries

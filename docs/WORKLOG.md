@@ -221,15 +221,22 @@ from the team.
      and a few 3:1, 4:1 and 5:1.
    - Issue: Colonist marks a counter's author as accepting it and never records the turn player's acceptance.
      Action: drop the self-response and record the partner as accepting when the trade executes.
-   - Colonist allows gift offers (nothing on one side), which the rules forbid. 5 were seen, all declined.
-     They're kept in the history with `gift: True`, and the rules still reject them.
+   - **Correction: these aren't gift offers (Caleb: Colonist has no gift trades).** 7 offers looked
+     one-sided because the loader dropped card code **9**, which is Colonist's "?" card. They are **open
+     requests**: "1 wood for anything?" or "what do you want for brick?".
+     - Action: negotiation entries now carry `open_give` / `open_get` (how many "?" cards) and
+       `open_request`.
+     - Result: all 7 were declined and none executed, so replays are unaffected.
+     - Engine: an open request fits the counter flow. Responders can't accept a "?", only counter with
+       concrete terms. Not built yet (`options["open_requests"]`, ARCHITECTURE 5.5).
 4. **A bug I introduced and fixed.** Adding the negotiation parsing deleted the line that updates the
    recorder's known development cards. Two quick buys then got the wrong card, and the synthetic replay tests
    caught it.
 
 ## Not done (left for later)
 
-- Open requests, robber deals and intent messages (`options` hooks exist; ARCHITECTURE 5.5).
+- Open requests in the engine (an offer with "?" cards that responders answer only by countering), robber
+  deals and intent messages (`options` hooks exist; ARCHITECTURE 5.5).
 - Replaying Colonist's unexecuted offers and counters.
 - A bot hook for speaking (for example `Bot.speak(view)`), so the runner and the web UI can collect bot
   chat.

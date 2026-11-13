@@ -374,7 +374,7 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
                     "give": _counts([c for c in o.get("offeredResources") or [] if c in COLONIST_RESOURCE]),
                     "get": _counts([c for c in o.get("wantedResources") or [] if c in COLONIST_RESOURCE]),
                     "counter_to": o.get("counterOfferInResponseToTradeId"),
-                    "responses": {}, "outcome": None, "partner": None,
+                    "responses": {}, "response_order": [], "outcome": None, "partner": None,
                     # "?" cards: how many unspecified cards the proposer would give / wants.
                     "open_give": (o.get("offeredResources") or []).count(ANY_CARD),
                     "open_get": (o.get("wantedResources") or []).count(ANY_CARD),
@@ -382,7 +382,11 @@ def parse(recording: dict, path: str = "<memory>") -> GameRecord:
             if isinstance(o, dict) and tid in offers:
                 for c, r in (o.get("playerResponses") or {}).items():
                     if int(c) in seat and r in (1, 2):
-                        offers[tid]["responses"][seat[int(c)]] = "accept" if r == 1 else "reject"
+                        who = seat[int(c)]
+                        offers[tid]["responses"][who] = "accept" if r == 1 else "reject"
+                        # Responses arrive one diff at a time, so their order is who answered first.
+                        if who not in [x[0] for x in offers[tid]["response_order"]]:
+                            offers[tid]["response_order"].append((who, offers[tid]["responses"][who], seq))
         if new_dev_cards is not None:
             own_dev = list(new_dev_cards)
 

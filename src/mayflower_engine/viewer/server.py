@@ -100,11 +100,17 @@ def make_handler(folder: Path):
                     self._json(simulate(seed, players, trades, max_turns))
                 else:
                     self._json({"error": "not found"}, 404)
+            except ConnectionError:
+                # The browser went away mid-response (reload, closed tab); nothing to send to.
+                self.close_connection = True
             except LoadError as e:
                 self._json({"error": str(e)}, 422)
             except Exception as e:  # report to the page instead of dropping the connection
                 traceback.print_exc()
-                self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                try:
+                    self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                except ConnectionError:
+                    self.close_connection = True
 
     return Handler
 

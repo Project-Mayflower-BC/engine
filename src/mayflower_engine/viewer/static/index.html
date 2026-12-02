@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mayflower Viewer</title>
+<style>
+:root {
+  --bg: #f4f1ea; --panel: #ffffff; --ink: #1f2328; --muted: #6b7280; --line: #ddd6c8;
+  --accent: #2563eb; --sea: #3a7ca5; --sea-edge: #2d6386; --hl: #fff4c2; --err: #b42318; --warn: #b54708;
+  --brick: #c4643a; --lumber: #2f7d3a; --wool: #9ccc65; --grain: #f0c541; --ore: #8f9aa8; --desert: #e4d3a6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15181d; --panel: #1e2228; --ink: #e6e6e6; --muted: #9aa3ad; --line: #333a44;
+          --accent: #6ea8fe; --sea: #23506d; --sea-edge: #1b3f57; --hl: #3a3420; --err: #f97066; --warn: #fdb022; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+header .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+header .sep { width: 1px; height: 24px; background: var(--line); }
+select, input, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+input[type=number] { width: 70px; }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; padding: 12px 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+#boardWrap { padding: 8px; display: flex; flex-direction: column; min-height: 420px; }
+#title { font-weight: 600; padding: 2px 6px 6px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#title .muted { font-weight: 400; }
+svg#board { width: 100%; height: auto; max-height: 72vh; }
+.muted { color: var(--muted); }
+#side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.player { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.player:last-child { border-bottom: 0; }
+.player.current { background: var(--hl); }
+.player .top { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.swatch { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #0006; flex: none; }
+.player .vp { margin-left: auto; font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 10px; font-size: 12px; background: var(--bg); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.chip i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 500; }
+.stats { font-size: 12px; color: var(--muted); margin-top: 4px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0; padding: 10px 12px 6px; }
+#controls { grid-column: 1 / -1; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+#controls .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#scrub { flex: 1; min-width: 200px; accent-color: var(--accent); }
+#frameLabel { font-variant-numeric: tabular-nums; min-width: 110px; }
+#moveText { font-weight: 600; }
+#log { max-height: 300px; overflow-y: auto; font-size: 13px; padding: 0 0 6px; }
+#log div { padding: 1px 12px; cursor: pointer; }
+#log div:hover { background: var(--bg); }
+#log div.now { background: var(--hl); }
+#log div.future { display: none; }
+#log div[data-chat] { font-style: italic; color: var(--accent); }
+#issues { max-height: 200px; overflow-y: auto; font-size: 12px; padding-bottom: 6px; }
+#issues div { padding: 2px 12px; cursor: pointer; }
+#issues .error { color: var(--err); } #issues .mismatch { color: var(--warn); }
+#summary { white-space: pre-wrap; font: 12px/1.4 ui-monospace, Consolas, monospace; padding: 0 12px 10px; color: var(--muted); overflow-x: auto; }
+#status { color: var(--muted); }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mayflower Viewer</h1>
+  <div class="group">
+    <label for="recSel">Recording</label>
+    <select id="recSel"><option value="">loading…</option></select>
+    <button id="recLoad" class="primary">Load</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <label>Simulate: seed <input id="simSeed" type="number" value="1"></label>
+    <label>players <select id="simPlayers"><option>4</option><option>3</option><option>2</option></select></label>
+    <label><input id="simTrades" type="checkbox" checked> trades</label>
+    <button id="simGo">Simulate</button>
+  </div>
+  <span id="status"></span>
+</header>
+<main>
+  <section class="card" id="boardWrap">
+    <div id="title"><span id="gameTitle">No game loaded</span><span class="muted" id="perspective"></span></div>
+    <svg id="board" viewBox="-6.2 -5.6 12.4 11.2" role="img" aria-label="Catan board"></svg>
+  </section>
+  <aside id="side">
+    <section class="card"><h2>Players</h2><div id="players"><div class="empty">Load a recording or simulate a game.</div></div></section>
+    <section class="card"><h2>Game log</h2><div id="log"></div></section>
+    <section class="card" id="issuesCard" hidden><h2>Replay issues</h2><div id="issues"></div><div id="summary"></div></section>
+  </aside>
+  <section class="card" id="controls">
+    <div class="row">
+      <button id="first" title="Start (Home)">⏮</button>
+      <button id="prevTurn" title="Previous turn (Shift+←)">⏪</button>
+      <button id="prev" title="Previous move (←)">◀</button>
+      <button id="play" title="Play / pause (Space)">▶</button>
+      <button id="next" title="Next move (→)">▶|</button>
+      <button id="nextTurn" title="Next turn (Shift+→)">⏩</button>
+      <button id="last" title="End (End)">⏭</button>
+      <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Move">
+      <span id="frameLabel" class="muted">0 / 0</span>
+      <select id="speed" title="Playback speed"><option value="600">slow</option><option value="250" selected>normal</option><option value="60">fast</option></select>
+    </div>
+    <div class="row"><span id="moveText">—</span><span class="muted" id="turnText"></span></div>
+    <div class="row muted" style="font-size:12px">Keys: <kbd>←</kbd>/<kbd>→</kbd> move, <kbd>Shift</kbd>+arrows turn, <kbd>Space</kbd> play. Opponent hands in recordings show a count and the range the belief tracker allows.</div>
+  </section>
+</main>
+<script>
+"use strict";
+const SEAT_COLORS = ["#e05252", "#3d7be0", "#f0a030", "#f1f1f1", "#4caf50", "#8d6e63"];
+const RES = ["brick", "lumber", "wool", "grain", "ore"];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+let game = null, frame = 0, timer = null, logIndex = [];
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function status(text) { $("status").textContent = text || ""; }
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  const data = await r.json();
+  if (!r.ok || data.error) throw new Error(data.error || r.statusText);
+  return data;
+}
+
+async function loadList() {
+  try {
+    const data = await getJSON("/api/recordings");
+    const sel = $("recSel");
+    sel.innerHTML = "";
+    if (!data.recordings.length) sel.innerHTML = `<option value="">none in ${data.folder}</option>`;
+    for (const r of data.recordings) {
+      const o = document.createElement("option");
+      o.value = r.name;
+      o.textContent = `${r.name}  (${(r.size / 1e6).toFixed(1)} MB)`;
+      sel.appendChild(o);
+    }
+  } catch (e) { status("Couldn't list recordings: " + e.message); }
+}
+
+async function open(url, label) {
+  stop();
+  status(label + "…");
+  document.querySelectorAll("header button").forEach(b => b.disabled = true);
+  try {
+    game = await getJSON(url);
+    frame = 0;
+    drawStatic();
+    buildLog();
+    buildIssues();
+    $("scrub").max = game.frames.length - 1;
+    show(0);
+    status("");
+  } catch (e) {
+    status("Error: " + e.message);
+  } finally {
+    document.querySelectorAll("header button").forEach(b => b.disabled = false);
+  }
+}
+
+// ---- board ------------------------------------------------------------------------
+
+function hexPoints(cx, cy, r) {
+  const pts = [];
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 180 * (60 * k - 90);
+    pts.push((cx + r * Math.cos(a)).toFixed(3) + "," + (cy + r * Math.sin(a)).toFixed(3));
+  }
+  return pts.join(" ");
+}
+
+function drawStatic() {
+  const svg = $("board");
+  svg.innerHTML = "";
+  const b = game.board;
+  el("rect", { x: -6.2, y: -5.6, width: 12.4, height: 11.2, fill: css("--sea"), rx: 0.4 }, svg);
+  el("polygon", { points: hexPoints(0, 0, 5.3).split(" ").map(p => p).join(" "), fill: css("--sea-edge"), transform: "rotate(30)" }, svg);
+  const corner = id => b.corners[id];
+  // Harbors: a token pushed out from the coast, with spokes to its two corners.
+  for (const p of b.ports) {
+    const e = b.edges[p.edge], A = corner(e.a), B = corner(e.b);
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, len = Math.hypot(mx, my);
+    const px = mx + mx / len * 0.62, py = my + my / len * 0.62;
+    const g = el("g", {}, svg);
+    for (const C of [A, B]) el("line", { x1: C.x, y1: C.y, x2: px, y2: py, stroke: "#d8c79c", "stroke-width": 0.09 }, g);
+    const res = p.type < 5 ? RES[p.type] : null;
+    el("circle", { cx: px, cy: py, r: 0.34, fill: res ? css("--" + res) : "#f7f3e8", stroke: "#5b4a2b", "stroke-width": 0.04 }, g);
+    const t = el("text", { x: px, y: py + 0.11, "text-anchor": "middle", "font-size": 0.3, "font-weight": 700, fill: "#222" }, g);
+    t.textContent = res ? "2:1" : "3:1";
+    el("title", {}, g).textContent = p.label + " harbor";
+  }
+  for (const h of b.hexes) {
+    const g = el("g", {}, svg);
+    el("polygon", { points: hexPoints(h.cx, h.cy, 0.985), fill: css("--" + (h.resource || "desert")), stroke: "#00000055", "stroke-width": 0.04 }, g);
+    el("title", {}, g).textContent = (h.resource || "desert") + (h.number ? " " + h.number : "");
+    if (h.number) {
+      const red = h.number === 6 || h.number === 8;
+      el("circle", { cx: h.cx, cy: h.cy, r: 0.36, fill: "#f8f1df", stroke: "#00000044", "stroke-width": 0.03 }, g);
+      const t = el("text", { x: h.cx, y: h.cy + 0.11, "text-anchor": "middle", "font-size": 0.34, "font-weight": 700, fill: red ? "#c0392b" : "#222" }, g);
+      t.textContent = h.number;
+      const pips = 6 - Math.abs(7 - h.number);
+      for (let k = 0; k < pips; k++) el("circle", { cx: h.cx + (k - (pips - 1) / 2) * 0.08, cy: h.cy + 0.22, r: 0.025, fill: red ? "#c0392b" : "#222" }, g);
+    }
+  }
+  el("g", { id: "pieces" }, svg);
+}
+
+function drawPieces(f) {
+  const layer = $("pieces");
+  layer.innerHTML = "";
+  const b = game.board;
+  const R = b.hexes[f.robber];
+  const rob = el("g", {}, layer);
+  el("ellipse", { cx: R.cx + 0.42, cy: R.cy - 0.1, rx: 0.17, ry: 0.27, fill: "#2b2b2b", stroke: "#fff", "stroke-width": 0.04 }, rob);
+  el("circle", { cx: R.cx + 0.42, cy: R.cy - 0.42, r: 0.12, fill: "#2b2b2b", stroke: "#fff", "stroke-width": 0.04 }, rob);
+  el("title", {}, rob).textContent = "robber";
+  const last = f.move;
+  f.edge_owner.forEach((o, e) => {
+    if (o < 0) return;
+    const E = b.edges[e], A = b.corners[E.a], B = b.corners[E.b];
+    const x1 = A.x + (B.x - A.x) * 0.14, y1 = A.y + (B.y - A.y) * 0.14, x2 = B.x - (B.x - A.x) * 0.14, y2 = B.y - (B.y - A.y) * 0.14;
+    const hot = last && last[0] === "road" && last[1] === e;
+    el("line", { x1, y1, x2, y2, stroke: hot ? "#fff" : "#1b1b1b", "stroke-width": hot ? 0.28 : 0.22, "stroke-linecap": "round" }, layer);
+    el("line", { x1, y1, x2, y2, stroke: SEAT_COLORS[o], "stroke-width": 0.15, "stroke-linecap": "round" }, layer);
+  });
+  f.corner_owner.forEach((o, c) => {
+    if (o < 0) return;
+    const C = b.corners[c], color = SEAT_COLORS[o];
+    const hot = last && (last[0] === "settlement" || last[0] === "city") && last[1] === c;
+    const stroke = hot ? "#fff" : "#1b1b1b", sw = hot ? 0.08 : 0.05;
+    if (f.corner_level[c] === 2) {
+      const s = 0.27;
+      el("path", { d: `M${C.x - s},${C.y + s} V${C.y - s * 0.2} L${C.x - s * 0.35},${C.y - s} L${C.x + s * 0.3},${C.y - s * 0.2} H${C.x + s} V${C.y + s} Z`, fill: color, stroke, "stroke-width": sw }, layer);
+    } else {
+      const s = 0.2;
+      el("path", { d: `M${C.x - s},${C.y + s} V${C.y - s * 0.25} L${C.x},${C.y - s} L${C.x + s},${C.y - s * 0.25} V${C.y + s} Z`, fill: color, stroke, "stroke-width": sw }, layer);
+    }
+  });
+}
+
+// ---- panels -----------------------------------------------------------------------
+
+function chip(r, text) { return `<span class="chip" title="${RES[r]}"><i style="background:${css("--" + RES[r])}"></i>${text}</span>`; }
+
+function drawPlayers(f) {
+  const names = game.names, me = game.perspective;
+  const out = [];
+  f.players.forEach((p, s) => {
+    const cur = s === f.current;
+    const vp = p.vp === null ? `${p.public_vp}<span class="muted">+?</span>` : `${p.vp}${p.vp !== p.public_vp ? ` <span class="muted">(${p.public_vp} shown)</span>` : ""}`;
+    let hand;
+    if (p.hand) hand = p.hand.map((n, r) => n ? chip(r, n) : "").join("") || `<span class="muted">no cards</span>`;
+    else if (p.range) hand = p.range.map(([lo, hi], r) => hi ? chip(r, lo === hi ? lo : `${lo}–${hi}`) : "").join("") || `<span class="muted">no cards</span>`;
+    else hand = "";
+    const badges = [];
+    if (f.longest_road === s) badges.push(`<span class="badge">Longest Road</span>`);
+    if (f.largest_army === s) badges.push(`<span class="badge">Largest Army</span>`);
+    if (f.winner === s) badges.push(`<span class="badge" style="background:#16a34a">Winner</span>`);
+    const devs = p.dev_hand ? p.dev_hand.map((n, k) => n ? `${n} ${["Knight","VP","Road Bldg","Year of Plenty","Monopoly"][k]}` : "").filter(Boolean).join(", ") : "";
+    out.push(`<div class="player${cur ? " current" : ""}">
+      <div class="top"><span class="swatch" style="background:${SEAT_COLORS[s]}"></span>${esc(names[s])}${s === me ? ' <span class="muted">(recorder)</span>' : ""} ${badges.join(" ")}<span class="vp">${vp} VP</span></div>
+      <div class="chips"><span class="chip">${p.cards} cards</span>${hand}</div>
+      <div class="stats">dev cards ${p.dev}${devs ? ` (${devs})` : ""} · knights ${p.knights} · road ${p.road} · left: ${p.roads_left} roads, ${p.settlements_left} sett., ${p.cities_left} cities</div>
+    </div>`);
+  });
+  $("players").innerHTML = out.join("");
+}
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function buildLog() {
+  const log = $("log");
+  log.innerHTML = "";
+  logIndex = [];
+  game.frames.forEach((f, k) => {
+    for (const ev of f.events) {
+      const d = document.createElement("div");
+      d.textContent = ev.text;
+      if (ev.kind === "chat") d.dataset.chat = "1";
+      d.dataset.frame = k;
+      d.onclick = () => show(k);
+      log.appendChild(d);
+      logIndex.push(d);
+    }
+  });
+}
+
+function buildIssues() {
+  const card = $("issuesCard"), box = $("issues");
+  box.innerHTML = "";
+  card.hidden = game.source !== "recording";
+  $("summary").textContent = game.summary || "";
+  if (!game.issues.length && game.source === "recording") box.innerHTML = `<div class="muted">No issues: every action replayed through the rules and matched Colonist's state.</div>`;
+  for (const it of game.issues) {
+    const d = document.createElement("div");
+    d.className = it.severity;
+    d.textContent = `move ${it.frame}: ${it.text}`;
+    d.onclick = () => show(it.frame);
+    box.appendChild(d);
+  }
+}
+
+function show(k) {
+  if (!game) return;
+  frame = Math.max(0, Math.min(game.frames.length - 1, k));
+  const f = game.frames[frame];
+  drawPieces(f);
+  drawPlayers(f);
+  $("scrub").value = frame;
+  $("frameLabel").textContent = `${frame} / ${game.frames.length - 1}`;
+  $("moveText").textContent = f.text;
+  const dice = f.rolled ? ` · dice ${f.rolled[0]}+${f.rolled[1]}` : "";
+  $("turnText").textContent = `turn ${f.turn + 1} · ${esc(game.names[f.turn_player])}'s ${f.phase.replace(/_/g, " ")}${dice}`;
+  $("gameTitle").textContent = game.title;
+  $("perspective").textContent = game.source === "recording" ? `${game.names[game.perspective]}'s view` : "all hands shown";
+  let lastNow = null;
+  for (const d of logIndex) {
+    const fk = +d.dataset.frame;
+    d.className = fk > frame ? "future" : fk === frame ? "now" : "";
+    if (fk <= frame) lastNow = d;
+  }
+  if (lastNow) lastNow.scrollIntoView({ block: "nearest" });
+}
+
+function turnStart(k, dir) {
+  const fr = game.frames, cur = fr[k].turn;
+  let j = k;
+  if (dir > 0) { while (j < fr.length - 1 && fr[j].turn === cur) j++; }
+  else {
+    while (j > 0 && fr[j - 1].turn === cur) j--;
+    if (j === k && j > 0) { const prevTurn = fr[j - 1].turn; j--; while (j > 0 && fr[j - 1].turn === prevTurn) j--; }
+  }
+  return j;
+}
+
+function stop() { if (timer) { clearInterval(timer); timer = null; } $("play").textContent = "▶"; }
+function play() {
+  if (!game) return;
+  if (timer) return stop();
+  if (frame >= game.frames.length - 1) show(0);
+  $("play").textContent = "⏸";
+  timer = setInterval(() => { if (frame >= game.frames.length - 1) stop(); else show(frame + 1); }, +$("speed").value);
+}
+
+$("recLoad").onclick = () => { const n = $("recSel").value; if (n) open("/api/recording?name=" + encodeURIComponent(n), "Replaying " + n); };
+$("simGo").onclick = () => open(`/api/simulate?seed=${+$("simSeed").value}&players=${$("simPlayers").value}&trades=${$("simTrades").checked ? 1 : 0}`, "Simulating");
+$("scrub").oninput = e => { stop(); show(+e.target.value); };
+$("first").onclick = () => { stop(); show(0); };
+$("last").onclick = () => { stop(); show(game ? game.frames.length - 1 : 0); };
+$("prev").onclick = () => { stop(); show(frame - 1); };
+$("next").onclick = () => { stop(); show(frame + 1); };
+$("prevTurn").onclick = () => { stop(); if (game) show(turnStart(frame, -1)); };
+$("nextTurn").onclick = () => { stop(); if (game) show(turnStart(frame, 1)); };
+$("play").onclick = play;
+$("speed").onchange = () => { if (timer) { stop(); play(); } };
+document.addEventListener("keydown", e => {
+  if (!game || ["INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "range") return;
+  if (e.key === "ArrowRight") { e.preventDefault(); stop(); show(e.shiftKey ? turnStart(frame, 1) : frame + 1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stop(); show(e.shiftKey ? turnStart(frame, -1) : frame - 1); }
+  else if (e.key === " ") { e.preventDefault(); play(); }
+  else if (e.key === "Home") { stop(); show(0); }
+  else if (e.key === "End") { stop(); show(game.frames.length - 1); }
+});
+// Deep links: ?recording=NAME&frame=K or ?sim=SEED&players=4&trades=1&frame=K
+(async () => {
+  await loadList();
+  const q = new URLSearchParams(location.search);
+  const at = q.has("frame") ? +q.get("frame") : null;
+  if (q.get("recording")) {
+    $("recSel").value = q.get("recording");
+    await open("/api/recording?name=" + encodeURIComponent(q.get("recording")), "Replaying");
+  } else if (q.has("sim")) {
+    $("simSeed").value = q.get("sim");
+    if (q.get("players")) $("simPlayers").value = q.get("players");
+    $("simTrades").checked = q.get("trades") !== "0";
+    $("simGo").onclick();
+    return;
+  }
+  if (at !== null) show(at);
+})();
+</script>
+</body>
+</html>
